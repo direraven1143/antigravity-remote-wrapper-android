@@ -44,6 +44,105 @@ Android requires a foreground-service notification (`Antigravity Connected`) whi
    - Open the in-app `⋮` menu and turn **Keep-Alive** off.
    - No background foreground service or notification will run. When you return to the app after Android suspends the WebView, the app will automatically reconnect your remote session.
 
+## Agent Completion Push Notifications (Host-Side Hooks)
+
+Because Android Doze and the Keep-Alive auto-pause intentionally suspend idle WebViews to save battery, **in-app notifications are not reliable** when the app is closed or sleeping. To keep the Android app 100% web-only while still getting reliable push alerts whenever an agent finishes a turn, use an **Antigravity `Stop` lifecycle hook** on your host machine.
+
+### 1. Configure `hooks.json`
+
+Add a `Stop` hook to `~/.gemini/antigravity-cli/hooks.json` (global) or `.agents/hooks.json` (per-project):
+
+```json
+{
+  "notify-on-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "~/.gemini/antigravity-cli/hooks/notify-stop.sh",
+        "timeout": 10
+      }
+    ]
+  }
+}
+```
+
+Make the script executable (`chmod +x ~/.gemini/antigravity-cli/hooks/notify-stop.sh`) and pick any push service below. Note: hook scripts must output valid JSON (`{}`) on `stdout`.
+
+### 2. Pick a Push Backend
+
+#### Option A: Home Assistant Companion App
+Sends a native push notification through your existing Home Assistant instance (and can open Antigravity Remote when tapped):
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null # consume stdin JSON payload
+
+HA_URL="https://your-home-assistant-url"
+HA_TOKEN="YOUR_LONG_LIVED_ACCESS_TOKEN"
+NOTIFY_SERVICE="mobile_app_your_phone"
+
+curl -fsS -m 8 -X POST "$HA_URL/api/services/notify/$NOTIFY_SERVICE" \
+  -H "Authorization: Bearer $HA_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Antigravity Ready",
+    "message": "Agent finished its turn.",
+    "data": {
+      "clickAction": "app://io.github.direraven1143.antigravityremote"
+    }
+  }' >/dev/null 2>&1 || true
+
+echo '{}'
+```
+
+#### Option B: ntfy (Simplest — No Account Required / Self-Hostable)
+Install the **ntfy** Android app, subscribe to a private random topic name, and post to it:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null
+
+NTFY_TOPIC="your-private-random-topic-name"
+curl -fsS -m 8 \
+  -H "Title: Antigravity Ready" \
+  -d "Agent finished its turn." \
+  "https://ntfy.sh/$NTFY_TOPIC" >/dev/null 2>&1 || true
+
+echo '{}'
+```
+
+#### Option C: Pushover
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null
+
+curl -fsS -m 8 https://api.pushover.net/1/messages.json \
+  -F "token=YOUR_APP_TOKEN" \
+  -F "user=YOUR_USER_KEY" \
+  -F "title=Antigravity Ready" \
+  -F "message=Agent finished its turn." >/dev/null 2>&1 || true
+
+echo '{}'
+```
+
+#### Option D: Telegram Bot
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cat >/dev/null
+
+BOT_TOKEN="YOUR_BOT_TOKEN"
+CHAT_ID="YOUR_CHAT_ID"
+curl -fsS -m 8 -X POST "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
+  -d "chat_id=$CHAT_ID" \
+  -d "text=Antigravity Ready: Agent finished its turn." >/dev/null 2>&1 || true
+
+echo '{}'
+```
+
 ## Building from Source
 
 ### Prerequisites
