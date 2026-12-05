@@ -874,6 +874,34 @@ object AntigravityConfig {
             try {
                 const mountStyle = function() {
                     try {
+                        if (!window.__agyLinkContextMenuHooked &&
+                            window.AntigravityBridge &&
+                            typeof window.AntigravityBridge.onLinkLongPressed === 'function') {
+                            window.__agyLinkContextMenuHooked = true;
+                            document.addEventListener('contextmenu', function(ev) {
+                                try {
+                                    let anchor = null;
+                                    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+                                    if (path && path.length) {
+                                        for (let i = 0; i < path.length; i++) {
+                                            const n = path[i];
+                                            if (n && n.nodeType === 1 && n.tagName === 'A' && n.href) {
+                                                anchor = n;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (!anchor && ev.target && typeof ev.target.closest === 'function') {
+                                        anchor = ev.target.closest('a[href]');
+                                    }
+                                    if (anchor && anchor.href && !/^javascript:/i.test(anchor.href)) {
+                                        ev.preventDefault();
+                                        ev.stopPropagation();
+                                        window.AntigravityBridge.onLinkLongPressed(String(anchor.href));
+                                    }
+                                } catch (_) {}
+                            }, true);
+                        }
                         if (!window.__agyClipboardBridged &&
                             window.AntigravityBridge &&
                             typeof window.AntigravityBridge.copyToClipboard === 'function') {
@@ -909,10 +937,10 @@ object AntigravityConfig {
                             html, body {
                                 overscroll-behavior-x: none !important;
                             }
-                            p, li, pre, code, blockquote, td, th, h1, h2, h3, h4, h5, h6,
+                            p, li, pre, code, blockquote, td, th, h1, h2, h3, h4, h5, h6, a,
                             article, [role="article"], [role="log"] *,
                             [role="region"] p, [role="region"] li, [role="region"] pre,
-                            [role="region"] code, [role="region"] span {
+                            [role="region"] code, [role="region"] span, [role="region"] a {
                                 -webkit-user-select: text !important;
                                 user-select: text !important;
                                 -webkit-touch-callout: default !important;

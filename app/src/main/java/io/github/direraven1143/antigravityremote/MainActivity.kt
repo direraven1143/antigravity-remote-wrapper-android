@@ -2931,6 +2931,48 @@ fun AntigravityRemoteScreen(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
+                        val lastLinkMenuAtMs = java.util.concurrent.atomic.AtomicLong(0L)
+                        val showLinkActionDialog: (String) -> Unit = { rawLink ->
+                            val cleanUrl = rawLink.trim()
+                            val nowLinkMs = System.currentTimeMillis()
+                            val prevLinkMs = lastLinkMenuAtMs.get()
+                            if (cleanUrl.isNotEmpty() && (nowLinkMs - prevLinkMs) >= 500L) {
+                                lastLinkMenuAtMs.set(nowLinkMs)
+                                val isWeb = cleanUrl.startsWith("https://", ignoreCase = true) ||
+                                    cleanUrl.startsWith("http://", ignoreCase = true)
+                                val items = if (isWeb) {
+                                    arrayOf("Copy link address", "Open in browser", "Share link")
+                                } else {
+                                    arrayOf("Copy link address", "Share link")
+                                }
+                                android.app.AlertDialog.Builder(ctx)
+                                    .setTitle(cleanUrl)
+                                    .setItems(items) { _, which ->
+                                        when (items[which]) {
+                                            "Copy link address" -> {
+                                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Link", cleanUrl))
+                                                Toast.makeText(ctx, "Copied link", Toast.LENGTH_SHORT).show()
+                                            }
+                                            "Open in browser" -> {
+                                                try {
+                                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)))
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(ctx, "Cannot open link", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            "Share link" -> {
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, cleanUrl)
+                                                }
+                                                ctx.startActivity(Intent.createChooser(shareIntent, "Share link"))
+                                            }
+                                        }
+                                    }
+                                    .show()
+                            }
+                        }
                         val webView = AntigravityWebView(ctx).apply {
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2943,6 +2985,29 @@ fun AntigravityRemoteScreen(
                             isFocusableInTouchMode = true
                             isLongClickable = true
                             isHapticFeedbackEnabled = true
+                            setOnLongClickListener { view ->
+                                val wv = view as? WebView ?: return@setOnLongClickListener false
+                                val hit = wv.hitTestResult
+                                val isLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                    hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                                if (!isLink) return@setOnLongClickListener false
+
+                                val directUrl = hit.extra?.trim().orEmpty()
+                                if (directUrl.isNotEmpty() && hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
+                                    showLinkActionDialog(directUrl)
+                                    return@setOnLongClickListener true
+                                }
+                                val hrefHandler = Handler(Looper.getMainLooper()) { msg ->
+                                    val resolved = msg.data?.getString("url")?.trim().orEmpty()
+                                        .ifEmpty { directUrl }
+                                    if (resolved.isNotEmpty()) {
+                                        showLinkActionDialog(resolved)
+                                    }
+                                    true
+                                }
+                                wv.requestFocusNodeHref(hrefHandler.obtainMessage())
+                                true
+                            }
                             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !keepAliveEnabled)
                         }
 
@@ -3029,6 +3094,13 @@ fun AntigravityRemoteScreen(
                                         cm?.setPrimaryClip(ClipData.newPlainText("Antigravity", text))
                                     } catch (_: Exception) {
                                     }
+                                }
+                            }
+
+                            @JavascriptInterface
+                            fun onLinkLongPressed(url: String) {
+                                webView.post {
+                                    showLinkActionDialog(url)
                                 }
                             }
 
