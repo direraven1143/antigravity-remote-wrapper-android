@@ -874,6 +874,26 @@ object AntigravityConfig {
             try {
                 const mountStyle = function() {
                     try {
+                        if (!window.__agyClipboardBridged &&
+                            window.AntigravityBridge &&
+                            typeof window.AntigravityBridge.copyToClipboard === 'function') {
+                            window.__agyClipboardBridged = true;
+                            const origClipboard = navigator.clipboard;
+                            const origWriteText = origClipboard && typeof origClipboard.writeText === 'function'
+                                ? origClipboard.writeText.bind(origClipboard)
+                                : null;
+                            if (origClipboard && origWriteText) {
+                                try {
+                                    origClipboard.writeText = function(text) {
+                                        const s = text == null ? '' : String(text);
+                                        try { window.AntigravityBridge.copyToClipboard(s); } catch (_) {}
+                                        return origWriteText(s).catch(function() { return undefined; });
+                                    };
+                                } catch (_) {}
+                            }
+                        }
+                    } catch (_) {}
+                    try {
                         if (document.getElementById('agy-native-android-style')) return;
                         const target = document.head || document.documentElement;
                         if (!target) return;
@@ -888,6 +908,23 @@ object AntigravityConfig {
                             }
                             html, body {
                                 overscroll-behavior-x: none !important;
+                            }
+                            p, li, pre, code, blockquote, td, th, h1, h2, h3, h4, h5, h6,
+                            article, [role="article"], [role="log"] *,
+                            [role="region"] p, [role="region"] li, [role="region"] pre,
+                            [role="region"] code, [role="region"] span {
+                                -webkit-user-select: text !important;
+                                user-select: text !important;
+                                -webkit-touch-callout: default !important;
+                            }
+                            button, button *, [role="button"], [role="button"] *,
+                            nav, nav *, header, header *, svg, svg *,
+                            #agy-native-fs-btn, #agy-native-usage-pill {
+                                -webkit-user-select: none !important;
+                                user-select: none !important;
+                            }
+                            ::selection {
+                                background: rgba(99, 102, 241, 0.35) !important;
                             }
                             ::-webkit-scrollbar {
                                 width: 4px;

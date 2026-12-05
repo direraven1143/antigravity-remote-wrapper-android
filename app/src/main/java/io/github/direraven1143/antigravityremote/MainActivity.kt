@@ -2941,6 +2941,8 @@ fun AntigravityRemoteScreen(
                             )
                             isFocusable = true
                             isFocusableInTouchMode = true
+                            isLongClickable = true
+                            isHapticFeedbackEnabled = true
                             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !keepAliveEnabled)
                         }
 
@@ -3017,6 +3019,17 @@ fun AntigravityRemoteScreen(
                             @JavascriptInterface
                             fun onWebToolbarMountState(mounted: Boolean) {
                                 webView.post { webToolbarMounted = mounted }
+                            }
+
+                            @JavascriptInterface
+                            fun copyToClipboard(text: String) {
+                                webView.post {
+                                    try {
+                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Antigravity", text))
+                                    } catch (_: Exception) {
+                                    }
+                                }
                             }
 
                             @JavascriptInterface
