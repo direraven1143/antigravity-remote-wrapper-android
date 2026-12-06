@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.direraven1143.antigravityremote"
         minSdk = 26
         targetSdk = 34
-        versionCode = 68
-        versionName = "1.4.55"
+        versionCode = 71
+        versionName = "1.4.58"
     }
 
     if (keystorePropsFile.exists()) {

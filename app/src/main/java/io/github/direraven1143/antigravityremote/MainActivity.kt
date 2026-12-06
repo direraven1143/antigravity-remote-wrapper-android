@@ -416,12 +416,14 @@ class MainActivity : ComponentActivity() {
                         if (!isActivityResumed || webViewRef !== wv) return@evaluateJavascript
                         val st = raw?.trim()?.trim('"') ?: ""
                         when (st) {
-                            "CARD_READY", "ICE_STUCK", "TOAST_STUCK", "DEAD_SESSION" -> {
+                            "CARD_READY" -> {
                                 healthyMonitorTicks = 0
                                 remoteSessionReadyState.value = false
-                                if (st == "CARD_READY") {
-                                    remoteDisconnectCardVisibleState.value = true
-                                }
+                                remoteDisconnectCardVisibleState.value = true
+                            }
+                            "ICE_STUCK", "TOAST_STUCK", "DEAD_SESSION" -> {
+                                healthyMonitorTicks = 0
+                                remoteSessionReadyState.value = false
                                 attemptAutoReload(wv, "monitor_${st.lowercase()}")
                             }
                             "HEALTHY" -> {
@@ -458,57 +460,9 @@ class MainActivity : ComponentActivity() {
                 } else if (isHostPickerUrl(curUrl)) {
                     healthyMonitorTicks = 0
                     remoteSessionReadyState.value = false
-                    val savedRemote = savedRemoteUrlState.value ?: AppPreferences(this@MainActivity).getLastVisitedUrl()
-                    val pickerScript = AntigravityConfig.buildHostPickerOfflineCheckAndRefreshScript(
-                        clickRefresh = true,
-                        autoSelectOnline = !userRequestedHostPickerState.value,
-                        savedRemoteUrl = savedRemote
-                    )
-                    wv.evaluateJavascript(pickerScript) { raw ->
-                        if (!isActivityResumed || webViewRef !== wv) return@evaluateJavascript
-                        val st = raw?.trim()?.trim('"') ?: "NULL"
-                        hostPickerDiagState.value = "mon:$st"
-                        if (st == "AUTH_REQUIRED") {
-                            if (wv.progress >= 100) {
-                                portalConfirmedAuthPageState.value = true
-                            }
-                        } else {
-                            portalConfirmedAuthPageState.value = false
-                        }
-                        if (st == "ONLINE_AUTO_SELECTED") {
-                            clearPendingHostPickerRunnables()
-                            upgradedThisLaunch = false
-                            consecutiveOfflineHostPickerTicks = 0
-                            consecutiveOnlineAutoSelectTicks += 1
-                            if (consecutiveOnlineAutoSelectTicks >= 2 &&
-                                !userRequestedHostPickerState.value &&
-                                AntigravityConfig.isRemoteInstanceUrl(savedRemote)
-                            ) {
-                                consecutiveOnlineAutoSelectTicks = 0
-                                lastDirectRemoteRestoreAtMs = System.currentTimeMillis()
-                                hostPickerDiagState.value = "mon:direct_online_fallback"
-                                prewarmUrl(savedRemote)
-                                wv.loadUrl(savedRemote!!)
-                            }
-                        } else if (st == "OFFLINE_REFRESHED" || st == "OFFLINE_NO_BTN" || st == "STILL_OFFLINE") {
-                            consecutiveOnlineAutoSelectTicks = 0
-                            consecutiveOfflineHostPickerTicks += 1
-                            val now = System.currentTimeMillis()
-                            if (!userRequestedHostPickerState.value &&
-                                AntigravityConfig.isRemoteInstanceUrl(savedRemote) &&
-                                consecutiveOfflineHostPickerTicks >= 3 &&
-                                (now - lastDirectRemoteRestoreAtMs) >= 12_000L
-                            ) {
-                                consecutiveOfflineHostPickerTicks = 0
-                                lastDirectRemoteRestoreAtMs = now
-                                hostPickerDiagState.value = "mon:direct_retry"
-                                prewarmUrl(savedRemote)
-                                wv.loadUrl(savedRemote!!)
-                            }
-                        } else {
-                            consecutiveOnlineAutoSelectTicks = 0
-                        }
-                    }
+                    consecutiveOfflineHostPickerTicks = 0
+                    consecutiveOnlineAutoSelectTicks = 0
+                    hostPickerDiagState.value = "picker_idle"
                 } else {
                     healthyMonitorTicks = 0
                 }
@@ -944,32 +898,10 @@ class MainActivity : ComponentActivity() {
                             remoteSessionReadyState.value = false
                             remoteDisconnectCardVisibleState.value = false
                             portalConfirmedAuthPageState.value = false
-                            val savedRemote = savedRemoteUrlState.value ?: prefs.getLastVisitedUrl()
-                            val now = System.currentTimeMillis()
-                            if (!userRequestedHostPickerState.value &&
-                                AntigravityConfig.isRemoteInstanceUrl(savedRemote)
-                            ) {
-                                if ((now - lastDirectRemoteRestoreAtMs) >= 12_000L && hasValidatedInternet()) {
-                                    lastDirectRemoteRestoreAtMs = now
-                                    pendingDirectRemoteRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
-                                    val restoreTask = Runnable {
-                                        pendingDirectRemoteRestoreRunnable = null
-                                        val wv = webViewRef
-                                        if (isActivityResumed && wv != null &&
-                                            isHostPickerUrl(wv.url) &&
-                                            !userRequestedHostPickerState.value &&
-                                            hasValidatedInternet()
-                                        ) {
-                                            hostPickerDiagState.value = "direct_restore"
-                                            prewarmUrl(savedRemote)
-                                            wv.loadUrl(savedRemote!!)
-                                        }
-                                    }
-                                    pendingDirectRemoteRestoreRunnable = restoreTask
-                                    mainHandler.postDelayed(restoreTask, 1_000L)
-                                }
-                            }
-                            webViewRef?.let { wv -> scheduleHostPickerColdStartWatchdog(wv) }
+                            clearPendingHostPickerRunnables()
+                            pendingDirectRemoteRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
+                            pendingDirectRemoteRestoreRunnable = null
+                            hostPickerDiagState.value = "picker_open"
                         } else {
                             remoteSessionReadyState.value = false
                             remoteDisconnectCardVisibleState.value = false
@@ -987,6 +919,11 @@ class MainActivity : ComponentActivity() {
                         remoteSessionReadyState.value = false
                         remoteDisconnectCardVisibleState.value = false
                         portalConfirmedAuthPageState.value = false
+                        clearPendingWatchdogRunnables()
+                        clearPendingHostPickerRunnables()
+                        clearPendingRecoveryRunnables()
+                        pendingDelayedReloadRunnable?.let { mainHandler.removeCallbacks(it) }
+                        pendingDelayedReloadRunnable = null
                         pendingDirectRemoteRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
                         pendingDirectRemoteRestoreRunnable = null
                     },
@@ -1337,61 +1274,10 @@ class MainActivity : ComponentActivity() {
         pendingHostPickerRunnables.clear()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun scheduleHostPickerColdStartWatchdog(webView: WebView) {
         clearPendingHostPickerRunnables()
-        val delaysMs = longArrayOf(2_000L, 5_000L, 8_500L, 12_500L, 17_500L, 23_500L, 31_000L, 40_000L, 52_000L)
-
-        delaysMs.forEachIndexed { idx, delayMs ->
-            val passNo = idx + 1
-            val isLastPass = idx == delaysMs.lastIndex
-            val task = Runnable {
-                if (isActivityResumed && webViewRef === webView && hasValidatedInternet()) {
-                    val savedRemote = savedRemoteUrlState.value ?: AppPreferences(this).getLastVisitedUrl()
-                    val refreshScript = AntigravityConfig.buildHostPickerOfflineCheckAndRefreshScript(
-                        clickRefresh = true,
-                        autoSelectOnline = !userRequestedHostPickerState.value,
-                        savedRemoteUrl = savedRemote
-                    )
-                    webView.evaluateJavascript(refreshScript) { raw ->
-                        val status = raw?.trim()?.trim('"') ?: "NULL"
-                        hostPickerDiagState.value = "p$passNo:$status"
-                        if (status == "AUTH_REQUIRED") {
-                            if (webView.progress >= 100) {
-                                portalConfirmedAuthPageState.value = true
-                            }
-                            clearPendingHostPickerRunnables()
-                            upgradedThisLaunch = false
-                        } else if (status == "NOT_HOST_PICKER") {
-                            clearPendingHostPickerRunnables()
-                            upgradedThisLaunch = false
-                        } else if (status == "ONLINE" || status == "ONLINE_AUTO_SELECTED") {
-                            portalConfirmedAuthPageState.value = false
-                            clearPendingHostPickerRunnables()
-                            upgradedThisLaunch = false
-                        } else if ((status == "OFFLINE_NO_BTN" || status == "LOADING") && (passNo == 4 || passNo == 6 || passNo == 8)) {
-                            portalConfirmedAuthPageState.value = false
-                            attemptAutoReload(
-                                webView,
-                                if (status == "LOADING") "host_picker_loading" else "host_picker_offline"
-                            )
-                        } else if (status == "OFFLINE_REFRESHED" && (passNo == 5 || passNo == 7)) {
-                            portalConfirmedAuthPageState.value = false
-                            if (!userRequestedHostPickerState.value && AntigravityConfig.isRemoteInstanceUrl(savedRemote)) {
-                                lastDirectRemoteRestoreAtMs = System.currentTimeMillis()
-                                prewarmUrl(savedRemote)
-                                webView.loadUrl(savedRemote!!)
-                            } else {
-                                attemptAutoReload(webView, "host_picker_offline_reload")
-                            }
-                        } else if (isLastPass) {
-                            upgradedThisLaunch = false
-                        }
-                    }
-                }
-            }
-            pendingHostPickerRunnables.add(task)
-            mainHandler.postDelayed(task, delayMs)
-        }
+        upgradedThisLaunch = false
     }
 
     private fun scheduleDisconnectedOverlayWatchdog(webView: WebView) {
@@ -1405,7 +1291,7 @@ class MainActivity : ComponentActivity() {
             if (isActivityResumed && webViewRef === webView && hasValidatedInternet()) {
                 webView.evaluateJavascript(checkScript) { raw ->
                     val state = raw?.trim()?.trim('"') ?: "CLEAR"
-                    if (state == "CARD" || (allowToastReload && state == "TOAST")) {
+                    if (allowToastReload && state == "TOAST") {
                         triggerSafeReload("watchdog_overlay")
                     } else if (state == "CLEAR") {
                         webView.evaluateJavascript(deadScript) { deadRaw ->
@@ -1774,12 +1660,12 @@ fun AntigravityRemoteScreen(
     onRestartAppProcess: () -> Unit,
     onSwitchInstance: () -> Unit,
     onDismissMask: () -> Unit,
-    savedRemoteUrl: String?,
-    userRequestedHostPicker: Boolean,
+    @Suppress("UNUSED_PARAMETER") savedRemoteUrl: String?,
+    @Suppress("UNUSED_PARAMETER") userRequestedHostPicker: Boolean,
     remoteSessionReady: Boolean,
-    remoteDisconnectCardVisible: Boolean,
-    portalConfirmedAuthPage: Boolean,
-    userDismissedMask: Boolean,
+    @Suppress("UNUSED_PARAMETER") remoteDisconnectCardVisible: Boolean,
+    @Suppress("UNUSED_PARAMETER") portalConfirmedAuthPage: Boolean,
+    @Suppress("UNUSED_PARAMETER") userDismissedMask: Boolean,
     hasNetworkOnline: Boolean,
     autoReloadDiag: String,
     startupDiag: String,
@@ -1900,16 +1786,7 @@ fun AntigravityRemoteScreen(
     val latestOnDisconnectCardStateChanged by rememberUpdatedState(onDisconnectCardStateChanged)
     val latestOnRemoteReadyConfirmed by rememberUpdatedState(onRemoteReadyConfirmed)
     val latestOnPageNavigationStarted by rememberUpdatedState(onPageNavigationStarted)
-    val showReconnectingMask = AntigravityConfig.shouldMaskRemoteRecoveryOverlay(
-        currentUrl = currentUrl,
-        savedRemoteUrl = savedRemoteUrl,
-        userRequestedHostPicker = userRequestedHostPicker,
-        remoteSessionReady = remoteSessionReady,
-        remoteDisconnectCardVisible = remoteDisconnectCardVisible,
-        portalConfirmedAuthPage = portalConfirmedAuthPage,
-        hasConnectionError = connectionError != null,
-        userDismissedMask = userDismissedMask
-    )
+    val showReconnectingMask = false
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, prefs) {
         val observer = LifecycleEventObserver { _, event ->

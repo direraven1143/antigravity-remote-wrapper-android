@@ -2205,17 +2205,6 @@ object AntigravityConfig {
                                 if (!btn) return;
                                 const label = ((btn.innerText || '') + ' ' + (btn.getAttribute('aria-label') || '')).trim().toLowerCase();
                                 if (label.indexOf('instance selector') !== -1) {
-                                    const onDisconnectCard = (typeof window.__agyGetDisconnectOverlayKind === 'function' &&
-                                        window.__agyGetDisconnectOverlayKind() === 'CARD') ||
-                                        label.indexOf('go to instance selector') !== -1;
-                                    if (onDisconnectCard) {
-                                        ev.preventDefault();
-                                        ev.stopPropagation();
-                                        if (window.AntigravityBridge && typeof window.AntigravityBridge.onRemoteSessionStuck === 'function') {
-                                            window.AntigravityBridge.onRemoteSessionStuck('instance_disconnected_btn');
-                                        }
-                                        return;
-                                    }
                                     try { window.sessionStorage.removeItem('__agyRecoverChat'); } catch (_) {}
                                     if (window.AntigravityBridge && typeof window.AntigravityBridge.onUserRequestedHostPicker === 'function') {
                                         window.AntigravityBridge.onUserRequestedHostPicker();
